@@ -1,0 +1,14 @@
+import {useEffect,useState} from "react";
+import {createRoot} from "react-dom/client";
+import "./style.css";
+type Tx={event_id:string;account_id:string;timestamp:string;amount:number;anomaly_score:number;anomaly:boolean;severity:string};
+type Metrics={total:number;alerts:number;events:Tx[]};
+function App(){
+ const [data,setData]=useState<Metrics|null>(null),[error,setError]=useState(""),[only,setOnly]=useState(false),[paused,setPaused]=useState(false);
+ useEffect(()=>{if(paused)return;let active=true;let timer:ReturnType<typeof setTimeout>;const controller=new AbortController();
+ async function poll(){try{const res=await fetch("/api/metrics",{signal:controller.signal});if(!res.ok)throw new Error("Metrics unavailable");const next=await res.json();if(active){setData(next);setError("")}}catch(e){if(active)setError(e instanceof Error?e.message:"Connection failed")}finally{if(active)timer=setTimeout(poll,2000)}}
+ void poll();return()=>{active=false;controller.abort();clearTimeout(timer)}},[paused]);
+ const events=data?.events??[];const chart=events.slice(0,40).reverse();const max=Math.max(1,...chart.map(e=>e.amount));
+ return <main><header><small>STREAMING ML / TRANSACTION MONITOR</small><h1>Real-time anomaly detection</h1><p>{paused?"Polling paused":error?"Connection interrupted":data?"Polling every two seconds":"Connecting…"}</p><button onClick={()=>setPaused(!paused)}>{paused?"Resume":"Pause"} updates</button></header>{error&&<p role="alert">{error} — displayed metrics may be stale.</p>}<div className="cards"><section>Processed<strong>{data?.total??"—"}</strong></section><section>Alerts<strong>{data?.alerts??"—"}</strong></section><section>Alert rate<strong>{data? (data.total?100*data.alerts/data.total:0).toFixed(1)+"%":"—"}</strong></section></div><section><h2>Recent transaction amounts</h2><small>Last 40 events, oldest to newest; red indicates flagged events.</small><div className="chart">{chart.map((e,i)=><div key={i} title={e.account_id+": "+e.amount} className={e.anomaly?"flag":""} style={{height:Math.max(2,e.amount/max*100)+"%"}}/>)}</div></section><section><h2>Transaction feed</h2><label><input type="checkbox" checked={only} onChange={e=>setOnly(e.target.checked)}/> Alerts only</label><div className="scroll"><table><thead><tr><th>Time</th><th>Account</th><th>Amount</th><th>Score</th><th>Severity</th></tr></thead><tbody>{events.filter(e=>!only||e.anomaly).slice(0,100).map((e,i)=><tr key={e.event_id+":"+i}><td>{new Date(e.timestamp).toLocaleTimeString()}</td><td>{e.account_id}</td><td>{e.amount.toFixed(2)}</td><td>{e.anomaly_score.toFixed(3)}</td><td className={e.anomaly?"alert":""}>{e.severity}</td></tr>)}</tbody></table></div></section><footer>Synthetic transactions · Anomalies are not confirmed fraud.</footer></main>
+}
+createRoot(document.getElementById("root")!).render(<App/>);
